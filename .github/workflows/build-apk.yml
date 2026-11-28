@@ -31,49 +31,24 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Uses pre-installed Android SDK on ubuntu-latest directly (avoids Node 20
-      # deprecation warnings and the removed legacy "tools" package in setup-android).
-      - name: Install Android SDK packages and accept licenses
+      - name: Set up Android SDK
         id: setup_sdk
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools build-tools;36.0.0"
+
+      - name: Accept Android SDK licenses and install target platform
+        id: sdk_platform
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-
-          if [[ ! -x "$SDKMANAGER" ]]; then
-            SDKMANAGER=""
-            for candidate in "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$(command -v sdkmanager || true)"; do
-              if [[ -n "$candidate" && -x "$candidate" ]]; then
-                SDKMANAGER="$candidate"
-                break
-              fi
-            done
-          fi
-          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
-            echo "::error::sdkmanager was not found under $SDK_ROOT"
-            exit 1
-          fi
-
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-
-          # Accept existing licenses before installing packages
-          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
-
-          # Pipe 'y' into --install so new license prompts auto-accept; fall back cleanly if 36.1 isn't indexed
-          if ! { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36.1"; then
+          { yes || true; } | sdkmanager --licenses >/dev/null
+          if ! { yes || true; } | sdkmanager --install "platforms;android-36.1"; then
             echo "platforms;android-36.1 unavailable directly, falling back to platforms;android-36"
-            { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36"
+            { yes || true; } | sdkmanager --install "platforms;android-36"
           fi
+          { yes || true; } | sdkmanager --licenses >/dev/null
 
-          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "build-tools;36.0.0" || true
-          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
-          ls -la "$SDK_ROOT/licenses"
-
-      # Provision Gradle 9.3.1 explicitly because ./gradlew is not committed to the repo.
       - name: Set up Gradle 9.3.1
         id: setup_gradle
         uses: gradle/actions/setup-gradle@v5
@@ -81,7 +56,6 @@ jobs:
           gradle-version: "9.3.1"
           cache-disabled: false
 
-      # app/build.gradle.kts signingConfigs.debugConfig requires ${rootDir}/debug.keystore.
       - name: Prepare debug signing keystore and .env
         id: prepare_signing
         shell: bash
@@ -120,6 +94,27 @@ jobs:
           fi
 
           cp debug.keystore "$HOME/.android/debug.keystore"
+
+      - name: Run verified pure-JVM unit tests
+        id: unit_tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          GRADLE_ARGS=(
+            :app:testDebugUnitTest
+            --tests "com.example.LgWebOsProtocolTest"
+            --tests "com.example.ExampleUnitTest"
+            --no-daemon
+            --max-workers=2
+            "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            --stacktrace
+          )
+          if [[ -f "./gradlew" ]]; then
+            chmod +x ./gradlew
+            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
+          else
+            gradle "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
+          fi
 
       - name: Assemble debug APK
         id: assemble_debug
@@ -167,42 +162,8 @@ jobs:
           retention-days: 30
           compression-level: 0
 
-      - name: Run protocol unit tests
-        id: unit_tests
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -euo pipefail
-          TEST_FILTER=""
-          if [[ -f "app/src/test/java/com/example/LgWebOsProtocolTest.kt" ]]; then
-            TEST_FILTER="com.example.LgWebOsProtocolTest"
-          elif [[ -f "app/src/test/java/com/example/ExampleUnitTest.kt" ]]; then
-            TEST_FILTER="com.example.ExampleUnitTest"
-          fi
-
-          if [[ -z "$TEST_FILTER" ]]; then
-            echo "test_target=none" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "test_target=$TEST_FILTER" >> "$GITHUB_OUTPUT"
-          GRADLE_ARGS=(
-            :app:testDebugUnitTest
-            --tests "$TEST_FILTER"
-            --no-daemon
-            --max-workers=2
-            "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
-            --stacktrace
-          )
-          if [[ -f "./gradlew" ]]; then
-            chmod +x ./gradlew
-            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
-          else
-            gradle "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
-          fi
-
       - name: Upload unit test report on failure
-        if: always() && steps.unit_tests.outcome == 'failure'
+        if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: unit-test-report
@@ -219,26 +180,17 @@ jobs:
             echo ""
             echo "| Step | Outcome |"
             echo "| --- | --- |"
-            echo "| Android SDK & Licenses | \`${{ steps.setup_sdk.outcome }}\` |"
+            echo "| Setup Android SDK (v4) | \`${{ steps.setup_sdk.outcome }}\` |"
+            echo "| Android SDK Licenses & Platform | \`${{ steps.sdk_platform.outcome }}\` |"
             echo "| Keystore & .env Prep | \`${{ steps.prepare_signing.outcome }}\` |"
+            echo "| Pure-JVM Unit Tests | \`${{ steps.unit_tests.outcome }}\` |"
             echo "| Assemble Debug APK | \`${{ steps.assemble_debug.outcome }}\` |"
             echo "| Upload Debug APK | \`${{ steps.upload_debug.outcome }}\` |"
-            echo "| Protocol Unit Tests (\`${{ steps.unit_tests.outputs.test_target || 'auto' }}\`) | \`${{ steps.unit_tests.outcome }}\` |"
             echo ""
             if [[ "${{ steps.upload_debug.outcome }}" == "success" ]]; then
               echo "Debug APK ready: **LG-Remote-Pro-Debug-APK** (\`${{ steps.verify_apk.outputs.apk_size }}\`, SHA-256: \`${{ steps.verify_apk.outputs.apk_sha256 }}\`)"
             else
-              echo "APK build failed. Expand the log below for the exact error."
-            fi
-
-            if [[ "${{ steps.assemble_debug.outcome }}" == "failure" && -f "$RUNNER_TEMP/assemble-debug.log" ]]; then
-              echo ""
-              echo "<details><summary>Assemble Debug APK Error Log (last 60 lines)</summary>"
-              echo ""
-              echo '```text'
-              tail -n 60 "$RUNNER_TEMP/assemble-debug.log"
-              echo '```'
-              echo "</details>"
+              echo "Build failed. Expand the log below for the exact error."
             fi
 
             if [[ "${{ steps.unit_tests.outcome }}" == "failure" && -f "$RUNNER_TEMP/unit-tests.log" ]]; then
@@ -247,6 +199,16 @@ jobs:
               echo ""
               echo '```text'
               tail -n 60 "$RUNNER_TEMP/unit-tests.log"
+              echo '```'
+              echo "</details>"
+            fi
+
+            if [[ "${{ steps.assemble_debug.outcome }}" == "failure" && -f "$RUNNER_TEMP/assemble-debug.log" ]]; then
+              echo ""
+              echo "<details><summary>Assemble Debug APK Error Log (last 60 lines)</summary>"
+              echo ""
+              echo '```text'
+              tail -n 60 "$RUNNER_TEMP/assemble-debug.log"
               echo '```'
               echo "</details>"
             fi

@@ -1,12 +1,23 @@
 package com.example
 
+import com.example.model.ConnectionState
+import com.example.model.SsapTransportMode
+import com.example.model.TvAppLaunchPoint
+import com.example.model.TvExternalInput
+import com.example.model.TvVolumeState
 import com.example.ssap.LanNetworkPolicy
+import com.example.ssap.LgWebOsClient
 import com.example.ssap.PointerButton
 import com.example.ssap.PointerSocketProtocol
 import com.example.ssap.SsapJson
 import com.example.ssap.SsapJsonValue
 import com.example.ssap.SsapProtocol
 import com.example.ssap.WakeOnLanSender
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import okhttp3.Request
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,11 +25,28 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
+/**
+ * Pure-JVM unit test suite for LG webOS 22 SSAP, Pointer Input Socket, Wake-on-LAN,
+ * and private LAN policy using deterministic dummy local network configurations.
+ * Never opens live sockets or relies on runner network interfaces.
+ */
 class LgWebOsProtocolTest {
 
+    private object DummyLanNetworkConfig {
+        const val HOTSPOT_TV_IP = "192.168.43.101"
+        const val WIFI_TV_IP = "192.168.1.50"
+        const val CORPORATE_LAN_TV_IP = "10.0.0.15"
+        const val PRIVATE_172_START_IP = "172.16.0.1"
+        const val PRIVATE_172_END_IP = "172.31.255.254"
+        const val PUBLIC_BLOCKED_IP = "8.8.8.8"
+        const val DUMMY_TV_MAC = "AA:BB:CC:11:22:33"
+        const val DUMMY_CLIENT_KEY = "dummy_webos22_client_key_0123456789"
+    }
+
     @Test
-    fun `ssap register handshake includes prompt pairingType and all 24 webOS permissions`() {
+    fun ssapRegisterHandshakeIncludesPromptAndAll24WebOsPermissions() {
         val jsonWithoutKey = SsapProtocol.buildRegisterHandshake(
             requestId = "reg_1",
             clientKey = null
@@ -52,17 +80,20 @@ class LgWebOsProtocolTest {
     }
 
     @Test
-    fun `ssap register handshake includes saved client-key when provided`() {
+    fun ssapRegisterHandshakeIncludesSavedDummyClientKey() {
         val jsonWithKey = SsapProtocol.buildRegisterHandshake(
             requestId = "reg_2",
-            clientKey = "abcdef1234567890"
+            clientKey = DummyLanNetworkConfig.DUMMY_CLIENT_KEY
         )
         val root = SsapJson.parseObject(jsonWithKey)
-        assertEquals("abcdef1234567890", root?.getObj("payload")?.getString("client-key"))
+        assertEquals(
+            DummyLanNetworkConfig.DUMMY_CLIENT_KEY,
+            root?.getObj("payload")?.getString("client-key")
+        )
     }
 
     @Test
-    fun `ssap command builders format toast volume mute apps inputs and ime payloads accurately`() {
+    fun ssapCommandBuildersFormatAllControlPayloadsAccurately() {
         val toastObj = SsapJson.parseObject(SsapProtocol.buildCreateToast("t1", "LG Remote Pro Connected"))!!
         assertEquals("request", toastObj.getString("type"))
         assertEquals(SsapProtocol.URI_CREATE_TOAST, toastObj.getString("uri"))
@@ -97,7 +128,7 @@ class LgWebOsProtocolTest {
     }
 
     @Test
-    fun `ssap response parsers decode volume launchPoints and external inputs`() {
+    fun ssapResponseParsersDecodeVolumeAppsAndExternalInputs() {
         val volPayload = SsapJson.parseObject("""{"volumeStatus":{"volume":28,"muteStatus":true}}""")!!
         val volState = SsapProtocol.parseVolumeStatus(volPayload)
         assertEquals(28, volState?.volume)
@@ -122,7 +153,7 @@ class LgWebOsProtocolTest {
     }
 
     @Test
-    fun `pointer input socket formats button move click and scroll commands with double newline`() {
+    fun pointerInputSocketFormatsButtonMoveClickAndScrollWithDoubleNewline() {
         assertEquals("type:button\nname:HOME\n\n", PointerSocketProtocol.formatButton(PointerButton.HOME))
         assertEquals("type:button\nname:BACK\n\n", PointerSocketProtocol.formatButton(PointerButton.BACK))
         assertEquals("type:button\nname:ENTER\n\n", PointerSocketProtocol.formatButton(PointerButton.ENTER))
@@ -146,11 +177,10 @@ class LgWebOsProtocolTest {
     }
 
     @Test
-    fun `wake on lan builds exact 102 byte magic packet and validates MAC formats`() {
-        val packet = WakeOnLanSender.buildMagicPacket("AA:BB:CC:11:22:33")
+    fun wakeOnLanBuildsExact102ByteMagicPacketFromDummyMacConfig() {
+        val packet = WakeOnLanSender.buildMagicPacket(DummyLanNetworkConfig.DUMMY_TV_MAC)
         assertEquals(102, packet.size)
 
-        // First 6 bytes must be 0xFF
         for (i in 0 until 6) {
             assertEquals(0xFF.toByte(), packet[i])
         }
@@ -164,31 +194,80 @@ class LgWebOsProtocolTest {
             assertArrayEquals(expectedMac, slice)
         }
 
-        // Hyphen & compact formats normalize identically
-        assertEquals("AA:BB:CC:11:22:33", WakeOnLanSender.normalizeMacAddress("aa-bb-cc-11-22-33"))
-        assertEquals("AA:BB:CC:11:22:33", WakeOnLanSender.normalizeMacAddress("aabbcc112233"))
+        assertEquals(DummyLanNetworkConfig.DUMMY_TV_MAC, WakeOnLanSender.normalizeMacAddress("aa-bb-cc-11-22-33"))
+        assertEquals(DummyLanNetworkConfig.DUMMY_TV_MAC, WakeOnLanSender.normalizeMacAddress("aabbcc112233"))
         assertNull(WakeOnLanSender.normalizeMacAddress("ZZ:BB:CC:11:22:33"))
         assertNull(WakeOnLanSender.normalizeMacAddress("AA:BB:CC"))
     }
 
     @Test
-    fun `private lan ipv4 validator accepts RFC 1918 ranges only and rejects public or malformed hosts`() {
-        // Valid RFC-1918 private LAN & Hotspot IPs
-        assertTrue(LanNetworkPolicy.isPrivateLanIpv4("192.168.43.101"))
-        assertTrue(LanNetworkPolicy.isPrivateLanIpv4("192.168.1.50"))
-        assertTrue(LanNetworkPolicy.isPrivateLanIpv4("10.0.0.15"))
-        assertTrue(LanNetworkPolicy.isPrivateLanIpv4("172.16.0.1"))
-        assertTrue(LanNetworkPolicy.isPrivateLanIpv4("172.31.255.254"))
+    fun privateLanIpv4ValidatorAcceptsDummyPrivateRangesAndRejectsPublicHosts() {
+        assertTrue(LanNetworkPolicy.isPrivateLanIpv4(DummyLanNetworkConfig.HOTSPOT_TV_IP))
+        assertTrue(LanNetworkPolicy.isPrivateLanIpv4(DummyLanNetworkConfig.WIFI_TV_IP))
+        assertTrue(LanNetworkPolicy.isPrivateLanIpv4(DummyLanNetworkConfig.CORPORATE_LAN_TV_IP))
+        assertTrue(LanNetworkPolicy.isPrivateLanIpv4(DummyLanNetworkConfig.PRIVATE_172_START_IP))
+        assertTrue(LanNetworkPolicy.isPrivateLanIpv4(DummyLanNetworkConfig.PRIVATE_172_END_IP))
 
-        // Rejected non-RFC-1918 or invalid hosts
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4("172.15.0.1"))
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4("172.32.0.1"))
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4("127.0.0.1"))
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4("169.254.1.1"))
-        assertFalse(LanNetworkPolicy.isPrivateLanIpv4("8.8.8.8"))
+        assertFalse(LanNetworkPolicy.isPrivateLanIpv4(DummyLanNetworkConfig.PUBLIC_BLOCKED_IP))
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4("192.168.1.256"))
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4("192.168.01.10"))
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4("example.com"))
         assertFalse(LanNetworkPolicy.isPrivateLanIpv4(""))
+    }
+
+    @Test
+    fun localLanOkHttpClientBlocksNonPrivateHostsWithoutOpeningSockets() {
+        val client = LanNetworkPolicy.buildLocalLanOkHttpClient()
+        val blockedRequest = Request.Builder()
+            .url("https://${DummyLanNetworkConfig.PUBLIC_BLOCKED_IP}:3001/")
+            .build()
+
+        var thrown: IOException? = null
+        try {
+            client.newCall(blockedRequest).execute()
+        } catch (e: IOException) {
+            thrown = e
+        }
+        assertNotNull("Expected LAN guard interceptor to block public IP", thrown)
+        assertTrue(thrown!!.message.orEmpty().contains("Blocked non-LAN host"))
+    }
+
+    @Test
+    fun webOsClientRejectsNonPrivateIpLocallyViaCallbackWithoutNetworkIo() {
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        var lastState: ConnectionState? = null
+        var lastErrorMsg = ""
+
+        val client = LgWebOsClient(
+            scope = testScope,
+            callbacks = object : LgWebOsClient.Callbacks {
+                override fun onConnectionStateChanged(
+                    state: ConnectionState,
+                    transport: SsapTransportMode?,
+                    message: String
+                ) {
+                    lastState = state
+                    lastErrorMsg = message
+                }
+
+                override fun onPointerSocketStateChanged(connected: Boolean) = Unit
+                override fun onClientKeyRegistered(ip: String, clientKey: String) = Unit
+                override fun onVolumeUpdated(volumeState: TvVolumeState) = Unit
+                override fun onAppsUpdated(apps: List<TvAppLaunchPoint>) = Unit
+                override fun onInputsUpdated(inputs: List<TvExternalInput>) = Unit
+                override fun onLog(message: String, isError: Boolean) = Unit
+            }
+        )
+
+        client.connect(DummyLanNetworkConfig.PUBLIC_BLOCKED_IP, DummyLanNetworkConfig.DUMMY_CLIENT_KEY)
+        assertEquals(ConnectionState.ERROR, lastState)
+        assertTrue(lastErrorMsg.contains("Invalid local LAN IP"))
+        assertFalse(client.isConnected())
+
+        testScope.cancel()
     }
 }
