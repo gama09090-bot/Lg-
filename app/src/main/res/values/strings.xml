@@ -1,70 +1,62 @@
 <resources>
-    <string name="app_name">LG Bluetooth Remote Pro</string>
-    <string name="app_header_title">LG BLUETOOTH REMOTE PRO</string>
-    <string name="target_tv_model">LG 32LQ640BPTA • webOS 22 • BT 5.0</string>
-    <string name="bluetooth_only_badge">BLUETOOTH HID ONLY</string>
+    <string name="app_name">LG Remote Pro</string>
+    <string name="target_tv_subtitle">LG 32LQ640BPTA • webOS 22 • Local SSAP</string>
 
-    <!-- Navigation Destinations -->
+    <!-- Bottom Navigation -->
     <string name="nav_remote">Remote</string>
-    <string name="nav_pairing">Pairing</string>
-    <string name="nav_keyboard">Keyboard</string>
-    <string name="nav_diagnostics">Diagnostics</string>
+    <string name="nav_touchpad">Touchpad</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_connect">Connect</string>
 
-    <!-- Connection & Status -->
+    <!-- Connection States -->
     <string name="status_connected">Connected</string>
     <string name="status_connecting">Connecting…</string>
-    <string name="status_disconnecting">Disconnecting…</string>
+    <string name="status_waiting_approval">Waiting for TV Approval</string>
     <string name="status_disconnected">Disconnected</string>
-    <string name="status_hid_unsupported">HID Device Unsupported</string>
-    <string name="status_bt_off">Bluetooth Off</string>
-    <string name="status_permission_needed">BT Permission Required</string>
-    <string name="no_tv_connected">No TV connected</string>
-    <string name="foreground_only_notice">Foreground HID session active while app is open</string>
+    <string name="pairing_prompt_banner">Accept the pairing prompt on your LG TV screen.</string>
 
-    <!-- Command Status Labels -->
-    <string name="cmd_state_verified">TV Response Verified</string>
-    <string name="cmd_state_transmitted">Transmitted (TV Unverified)</string>
-    <string name="cmd_state_unsupported">Unsupported / Failed</string>
-    <string name="cmd_state_idle">Ready</string>
-
-    <!-- Actions -->
-    <string name="action_grant_permissions">Grant Bluetooth Permissions</string>
-    <string name="action_enable_bluetooth">Turn On Bluetooth</string>
-    <string name="action_open_bt_settings">Open Bluetooth Settings</string>
-    <string name="action_make_discoverable">Make Discoverable (120s)</string>
-    <string name="action_refresh_devices">Refresh Paired Devices</string>
+    <!-- Actions & Labels -->
+    <string name="action_scan_tvs">Auto-Scan TVs</string>
+    <string name="action_scanning">Scanning Local LAN &amp; Hotspot…</string>
     <string name="action_connect">Connect</string>
     <string name="action_disconnect">Disconnect</string>
-    <string name="action_reconnect">Reconnect Last TV</string>
-    <string name="action_register_hid">Register HID App</string>
-    <string name="action_unregister_hid">Unregister HID App</string>
-    <string name="action_release_all_keys">Emergency Release All Keys</string>
-    <string name="action_send_text">Send to TV</string>
-    <string name="action_clear_log">Clear Log</string>
-    <string name="action_reset_verifications">Reset TV Verifications</string>
+    <string name="action_reconnect">Reconnect</string>
+    <string name="action_forget_repair">Forget &amp; Re-Pair TV</string>
+    <string name="action_send_wol">Wake TV (WoL)</string>
+    <string name="action_save_mac">Save MAC</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_send_text">Send</string>
+    <string name="action_clear">Clear</string>
+    <string name="wol_tv_instruction">On your LG TV, enable: Settings → General → Devices → External Devices → TV On With Mobile → Turn on via Wi-Fi.</string>
 
-    <!-- Accessibility Content Descriptions -->
+    <!-- Content Descriptions -->
+    <string name="cd_power_off">Power Off TV</string>
+    <string name="cd_power_on_wol">Power On TV via Wake-on-LAN</string>
+    <string name="cd_input">Switch Input</string>
+    <string name="cd_live_tv">Live TV</string>
+    <string name="cd_settings">TV Settings</string>
     <string name="cd_nav_up">Navigate Up</string>
     <string name="cd_nav_down">Navigate Down</string>
     <string name="cd_nav_left">Navigate Left</string>
     <string name="cd_nav_right">Navigate Right</string>
     <string name="cd_nav_ok">OK or Enter</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_home">Home</string>
+    <string name="cd_exit">Exit</string>
+    <string name="cd_info">Info</string>
+    <string name="cd_list">Channel List</string>
     <string name="cd_volume_up">Volume Up</string>
     <string name="cd_volume_down">Volume Down</string>
-    <string name="cd_mute">Mute Audio</string>
-    <string name="cd_back">Back</string>
-    <string name="cd_escape">Escape</string>
-    <string name="cd_home">Home</string>
+    <string name="cd_mute">Toggle Mute</string>
+    <string name="cd_channel_up">Channel Up</string>
+    <string name="cd_channel_down">Channel Down</string>
     <string name="cd_play">Play</string>
     <string name="cd_pause">Pause</string>
-    <string name="cd_play_pause">Play or Pause</string>
     <string name="cd_stop">Stop</string>
-    <string name="cd_tab">Tab</string>
-    <string name="cd_menu">Menu</string>
-    <string name="cd_app_switch">App Switch</string>
-    <string name="cd_settings">Settings</string>
-    <string name="cd_connection_indicator">Bluetooth connection indicator</string>
-    <string name="cd_voice_command">Voice Command to HID text input</string>
-    <string name="action_voice_command">VOICE COMMAND</string>
-    <string name="action_voice_listening">LISTENING… TAP TO STOP</string>
+    <string name="cd_rewind">Rewind</string>
+    <string name="cd_fast_forward">Fast Forward</string>
+    <string name="cd_touchpad">Magic Remote Touchpad</string>
+    <string name="cd_scroll_strip">Vertical Scroll Strip</string>
+    <string name="cd_backspace">Delete Character</string>
+    <string name="cd_enter_key">Send Enter Key</string>
 </resources>

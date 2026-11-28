@@ -1,101 +1,81 @@
 package com.example
 
-import android.Manifest
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bluetooth
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Mouse
 import androidx.compose.material.icons.outlined.SettingsRemote
-import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.SettingsRemote
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
-import com.example.ui.screens.DiagnosticsScreen
-import com.example.ui.screens.KeyboardMediaScreen
-import com.example.ui.screens.PairingScreen
-import com.example.ui.screens.RemoteScreen
+import com.example.model.ConnectionState
+import com.example.ui.components.TopTvStatusBar
+import com.example.ui.screens.AppsInputsScreen
+import com.example.ui.screens.ConnectScreen
+import com.example.ui.screens.RemoteControlScreen
+import com.example.ui.screens.TouchpadKeyboardScreen
 import com.example.ui.theme.AmoledBlack
-import com.example.ui.theme.GraphiteLow
-import com.example.ui.theme.LgBluetoothRemoteProTheme
+import com.example.ui.theme.GraphiteCard
+import com.example.ui.theme.LgRemoteProTheme
+import com.example.ui.theme.MachinedBorder
+import com.example.ui.theme.ObsidianBase
 import com.example.ui.theme.PrecisionCrimson
 import com.example.ui.theme.PrecisionCrimsonDim
 import com.example.ui.theme.SlateMuted
 import com.example.ui.theme.TitaniumWhite
 import com.example.viewmodel.RemoteViewModel
 
-private enum class RemoteDestination(
+enum class RemoteTab(
     val route: String,
-    val label: String,
+    val labelRes: Int,
     val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-    val testTag: String
+    val unselectedIcon: ImageVector
 ) {
-    REMOTE(
-        route = "remote_screen",
-        label = "Remote",
-        selectedIcon = Icons.Rounded.SettingsRemote,
-        unselectedIcon = Icons.Outlined.SettingsRemote,
-        testTag = "nav_tab_remote"
-    ),
-    PAIRING(
-        route = "pairing_screen",
-        label = "Pairing",
-        selectedIcon = Icons.Rounded.Bluetooth,
-        unselectedIcon = Icons.Outlined.Bluetooth,
-        testTag = "nav_tab_pairing"
-    ),
-    KEYBOARD(
-        route = "keyboard_media_screen",
-        label = "Keyboard",
-        selectedIcon = Icons.Rounded.Keyboard,
-        unselectedIcon = Icons.Outlined.Keyboard,
-        testTag = "nav_tab_keyboard"
-    ),
-    DIAGNOSTICS(
-        route = "diagnostics_screen",
-        label = "Diagnostics",
-        selectedIcon = Icons.Rounded.Build,
-        unselectedIcon = Icons.Outlined.Build,
-        testTag = "nav_tab_diagnostics"
-    )
+    REMOTE("remote", R.string.nav_remote, Icons.Filled.SettingsRemote, Icons.Outlined.SettingsRemote),
+    TOUCHPAD("touchpad", R.string.nav_touchpad, Icons.Filled.Mouse, Icons.Outlined.Mouse),
+    APPS("apps", R.string.nav_apps, Icons.Filled.Apps, Icons.Outlined.Apps),
+    CONNECT("connect", R.string.nav_connect, Icons.Filled.Wifi, Icons.Outlined.Wifi)
 }
 
 class MainActivity : ComponentActivity() {
@@ -105,265 +85,138 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Keep foreground screen awake while actively operating the Bluetooth HID remote
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
         setContent {
-            LgBluetoothRemoteProTheme {
-                LgBluetoothRemoteApp(viewModel = viewModel)
+            LgRemoteProTheme {
+                LgRemoteProApp(viewModel = viewModel)
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        viewModel.onForegroundResumed()
-    }
-
-    override fun onPause() {
-        super.onPause()
-        // Prevent any held HID key from sticking when leaving foreground
-        viewModel.onForegroundPaused()
     }
 }
 
 @Composable
-private fun LgBluetoothRemoteApp(viewModel: RemoteViewModel) {
+private fun LgRemoteProApp(viewModel: RemoteViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val navController = rememberNavController()
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentDestination = navBackStackEntry?.destination
+    var currentTab by rememberSaveable { mutableStateOf(RemoteTab.REMOTE) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        viewModel.onPermissionsResult()
-    }
-
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onAudioPermissionResult(granted)
-    }
-
-    val intentResultLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        viewModel.onForegroundResumed()
-    }
-
-    val requestPermissions: () -> Unit = {
-        val perms = viewModel.requiredBluetoothPermissions()
-        if (perms.isNotEmpty()) {
-            permissionLauncher.launch(perms.toTypedArray())
-        } else {
-            viewModel.onPermissionsResult()
-        }
-    }
-
-    val onVoiceCommandClick: () -> Unit = {
-        if (uiState.voiceState.isListening) {
-            viewModel.toggleVoiceCommand()
-        } else if (!viewModel.hasRecordAudioPermission()) {
-            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        } else {
-            viewModel.toggleVoiceCommand()
-        }
-    }
-
-    val navigateTo: (RemoteDestination) -> Unit = { dest ->
-        navController.navigate(dest.route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+    // Auto-reconnect saved TV cleanly when returning to the app
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onAppResumed()
             }
-            launchSingleTop = true
-            restoreState = true
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AmoledBlack)
-    ) {
-        val useNavigationRail = maxWidth >= 600.dp
+    // System back returns from secondary tabs to the primary Remote tab
+    BackHandler(enabled = currentTab != RemoteTab.REMOTE) {
+        currentTab = RemoteTab.REMOTE
+    }
 
-        if (useNavigationRail) {
-            Scaffold(
-                containerColor = AmoledBlack,
-                contentWindowInsets = WindowInsets.safeDrawing
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    NavigationRail(
-                        containerColor = GraphiteLow,
-                        contentColor = TitaniumWhite
+    Scaffold(
+        containerColor = AmoledBlack,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            TopTvStatusBar(
+                uiState = uiState,
+                onStatusPillClick = {
+                    if (uiState.connectionState == ConnectionState.DISCONNECTED ||
+                        uiState.connectionState == ConnectionState.ERROR
                     ) {
-                        RemoteDestination.entries.forEach { dest ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { navigateTo(dest) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label, style = MaterialTheme.typography.labelSmall) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = PrecisionCrimson,
-                                    selectedTextColor = TitaniumWhite,
-                                    indicatorColor = PrecisionCrimsonDim,
-                                    unselectedIconColor = SlateMuted,
-                                    unselectedTextColor = SlateMuted
-                                ),
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
+                        if (uiState.activeTvIp.isNotBlank() || uiState.savedProfile.ip.isNotBlank()) {
+                            viewModel.reconnectSavedTv()
+                        } else {
+                            currentTab = RemoteTab.CONNECT
                         }
+                    } else {
+                        currentTab = RemoteTab.CONNECT
                     }
-
-                    RemoteNavHost(
-                        navController = navController,
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        onRequestPermissions = requestPermissions,
-                        onVoiceCommandClick = onVoiceCommandClick,
-                        onLaunchIntent = { intent -> intentResultLauncher.launch(intent) },
-                        onNavigateToPairing = { navigateTo(RemoteDestination.PAIRING) },
-                        modifier = Modifier.weight(1f)
+                },
+                onVolumeBadgeClick = { viewModel.toggleMute() }
+            )
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = ObsidianBase,
+                contentColor = TitaniumWhite,
+                tonalElevation = 0.dp
+            ) {
+                RemoteTab.entries.forEach { tab ->
+                    val selected = tab == currentTab
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { currentTab = tab },
+                        icon = {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = stringResource(tab.labelRes)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = stringResource(tab.labelRes),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = PrecisionCrimson,
+                            selectedTextColor = TitaniumWhite,
+                            indicatorColor = PrecisionCrimsonDim,
+                            unselectedIconColor = SlateMuted,
+                            unselectedTextColor = SlateMuted
+                        ),
+                        modifier = Modifier.testTag("nav_tab_${tab.route}")
                     )
                 }
             }
-        } else {
-            Scaffold(
-                containerColor = AmoledBlack,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                bottomBar = {
-                    NavigationBar(
-                        containerColor = GraphiteLow,
-                        tonalElevation = 0.dp
-                    ) {
-                        RemoteDestination.entries.forEach { dest ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == dest.route } == true
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTo(dest) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
-                                },
-                                label = { Text(dest.label, style = MaterialTheme.typography.labelSmall) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = PrecisionCrimson,
-                                    selectedTextColor = TitaniumWhite,
-                                    indicatorColor = PrecisionCrimsonDim,
-                                    unselectedIconColor = SlateMuted,
-                                    unselectedTextColor = SlateMuted
-                                ),
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
-                        }
-                    }
-                }
-            ) { innerPadding ->
-                RemoteNavHost(
-                    navController = navController,
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (currentTab) {
+                RemoteTab.REMOTE -> RemoteControlScreen(uiState = uiState, viewModel = viewModel)
+                RemoteTab.TOUCHPAD -> TouchpadKeyboardScreen(uiState = uiState, viewModel = viewModel)
+                RemoteTab.APPS -> AppsInputsScreen(
                     uiState = uiState,
                     viewModel = viewModel,
-                    onRequestPermissions = requestPermissions,
-                    onVoiceCommandClick = onVoiceCommandClick,
-                    onLaunchIntent = { intent -> intentResultLauncher.launch(intent) },
-                    onNavigateToPairing = { navigateTo(RemoteDestination.PAIRING) },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
+                    onNavigateToConnect = { currentTab = RemoteTab.CONNECT }
                 )
+                RemoteTab.CONNECT -> ConnectScreen(uiState = uiState, viewModel = viewModel)
             }
-        }
-    }
-}
 
-@Composable
-private fun RemoteNavHost(
-    navController: androidx.navigation.NavHostController,
-    uiState: com.example.model.RemoteUiState,
-    viewModel: RemoteViewModel,
-    onRequestPermissions: () -> Unit,
-    onVoiceCommandClick: () -> Unit,
-    onLaunchIntent: (android.content.Intent) -> Unit,
-    onNavigateToPairing: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    NavHost(
-        navController = navController,
-        startDestination = RemoteDestination.REMOTE.route,
-        modifier = modifier
-    ) {
-        composable(RemoteDestination.REMOTE.route) {
-            RemoteScreen(
-                uiState = uiState,
-                onCommandTap = viewModel::onCommandTap,
-                onCommandHoldStart = viewModel::onCommandHoldStart,
-                onCommandHoldEnd = viewModel::onCommandHoldEnd,
-                onVoiceCommandClick = onVoiceCommandClick,
-                onResendVoiceTranscript = viewModel::sendTextToTv,
-                onOpenPairing = onNavigateToPairing,
-                onRequestPermissions = onRequestPermissions,
-                onReconnectLastTv = viewModel::reconnectLastTv
-            )
-        }
-        composable(RemoteDestination.PAIRING.route) {
-            PairingScreen(
-                uiState = uiState,
-                onRequestPermissions = onRequestPermissions,
-                onEnableBluetooth = { onLaunchIntent(viewModel.createEnableBluetoothIntent()) },
-                onMakeDiscoverable = { onLaunchIntent(viewModel.createDiscoverableIntent()) },
-                onOpenBluetoothSettings = { onLaunchIntent(viewModel.createBluetoothSettingsIntent()) },
-                onToggleDeviceScan = viewModel::toggleDeviceScan,
-                onPairDiscoveredDevice = viewModel::pairDiscoveredDevice,
-                onRefreshDevices = viewModel::refreshPairedDevices,
-                onRegisterHidApp = viewModel::registerHidApp,
-                onUnregisterHidApp = viewModel::unregisterHidApp,
-                onConnectDevice = viewModel::connectToDevice,
-                onDisconnectDevice = viewModel::disconnectDevice,
-                onReconnectLastTv = viewModel::reconnectLastTv
-            )
-        }
-        composable(RemoteDestination.KEYBOARD.route) {
-            KeyboardMediaScreen(
-                uiState = uiState,
-                onCommandTap = viewModel::onCommandTap,
-                onCommandHoldStart = viewModel::onCommandHoldStart,
-                onCommandHoldEnd = viewModel::onCommandHoldEnd,
-                onLaunchWebOsApp = viewModel::launchWebOsAppByNavigation,
-                onCancelAppNav = viewModel::cancelAppNavigation,
-                onSendText = viewModel::sendTextToTv,
-                onVoiceCommandClick = onVoiceCommandClick,
-                onSendBackspace = viewModel::sendBackspaceKey,
-                onSendSpace = viewModel::sendSpaceKey,
-                onOpenPairing = onNavigateToPairing
-            )
-        }
-        composable(RemoteDestination.DIAGNOSTICS.route) {
-            DiagnosticsScreen(
-                uiState = uiState,
-                onDescriptorModeChanged = viewModel::setDescriptorMode,
-                onInspectTvProfiles = viewModel::inspectTargetTvProfiles,
-                onRunAutoProbe = viewModel::runAutomaticConnectionProbe,
-                onRunActiveSuite = viewModel::runActiveCompatibilityTestSuite,
-                onTestCommand = viewModel::onCommandTap,
-                onMarkVerified = viewModel::markCommandPhysicallyVerified,
-                onMarkUnsupported = viewModel::markCommandUnsupported,
-                onEmergencyReleaseAll = viewModel::emergencyReleaseAllKeys,
-                onResetVerifications = viewModel::resetVerificationsForCurrentTv,
-                onClearLog = viewModel::clearTransmissionLog
-            )
+            // Transient Feedback Toast Pill
+            AnimatedVisibility(
+                visible = !uiState.lastActionBanner.isNullOrBlank(),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = GraphiteCard,
+                    border = BorderStroke(1.dp, MachinedBorder),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("action_feedback_banner")
+                ) {
+                    Text(
+                        text = uiState.lastActionBanner.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TitaniumWhite,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
         }
     }
 }

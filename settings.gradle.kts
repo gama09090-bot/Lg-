@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "LG Bluetooth Remote Pro"
+rootProject.name = "LG Remote Pro"
 
 include(":app")

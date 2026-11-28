@@ -1,6 +1,6 @@
 {
-  "name": "LG Bluetooth Remote Pro",
-  "description": "Offline native Android Bluetooth HID remote control engineered for the LG 32LQ640BPTA (webOS 22) television with AMOLED UI and 10-point hardware diagnostics.",
+  "name": "LG Remote Pro",
+  "description": "100% local offline Android TV remote for LG 32LQ640BPTA (webOS 22) over Wi-Fi and Mobile Hotspot using LG SSAP WebSockets, Pointer Input Socket, and Wake-on-LAN.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

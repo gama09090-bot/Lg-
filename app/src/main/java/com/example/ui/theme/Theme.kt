@@ -16,9 +16,9 @@ private val AmoledDarkColorScheme = darkColorScheme(
     onPrimary = TitaniumWhite,
     primaryContainer = PrecisionCrimsonDim,
     onPrimaryContainer = TitaniumWhite,
-    secondary = BluetoothBlue,
+    secondary = KeyBlue,
     onSecondary = TitaniumWhite,
-    secondaryContainer = BluetoothBlueContainer,
+    secondaryContainer = GraphiteElevated,
     onSecondaryContainer = TitaniumWhite,
     tertiary = StatusGreen,
     onTertiary = AmoledBlack,
@@ -28,13 +28,13 @@ private val AmoledDarkColorScheme = darkColorScheme(
     onBackground = TitaniumWhite,
     surface = AmoledBlack,
     onSurface = TitaniumWhite,
-    surfaceVariant = GraphiteMid,
+    surfaceVariant = GraphiteCard,
     onSurfaceVariant = TitaniumSilver,
     surfaceContainerLowest = AmoledBlack,
     surfaceContainerLow = ObsidianBase,
-    surfaceContainer = GraphiteLow,
-    surfaceContainerHigh = GraphiteMid,
-    surfaceContainerHighest = GraphiteHigh,
+    surfaceContainer = GraphiteCard,
+    surfaceContainerHigh = GraphiteSurface,
+    surfaceContainerHighest = GraphiteElevated,
     outline = MachinedBorder,
     outlineVariant = MachinedBorderSubtle,
     error = StatusRed,
@@ -52,7 +52,7 @@ val RemoteShapes = Shapes(
 )
 
 @Composable
-fun LgBluetoothRemoteProTheme(
+fun LgRemoteProTheme(
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
