@@ -13,6 +13,7 @@ jobs:
     name: Assemble debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -23,19 +24,18 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # GitHub's Ubuntu runners have the Android SDK and sdkmanager preinstalled.
-      # Avoid setup-android's deprecated `tools` package installation.
       - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools:$PATH"
+
           echo "Using Android SDK at $SDK_ROOT"
+          command -v sdkmanager
+
           { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null
-          if ! { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36.1"; then
-            echo "Android 36.1 platform unavailable; installing Android 36 instead."
-            { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36"
-          fi
+          sdkmanager --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36"
           { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null
 
       - name: Set up Gradle
@@ -48,6 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.android"
+
           if [[ -f debug.keystore.base64 ]]; then
             base64 --decode debug.keystore.base64 > debug.keystore
           elif [[ ! -f debug.keystore ]]; then
@@ -61,6 +62,7 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+
           cp debug.keystore "$HOME/.android/debug.keystore"
 
       - name: Assemble APK
