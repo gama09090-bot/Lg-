@@ -1,53 +1,46 @@
-gama09090-bot
-Lg-
-Repository navigation
-Code
-Issues
-Pull requests
-Agents
-Actions
-Projects
-Wiki
-Security and quality
-Build LG Remote Pro APK
-ci: consolidate and upgrade Android build workflows #6
-All jobs
-Run details
-Re-run triggered 1 minute ago
-@gama09090-botgama09090-bot
- b54e9a0
-main
-Status
-Failure
-Total duration
-1m 12s
-Artifacts
-–
+name: Build LG Remote Pro APK
 
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
 
-Build Complete Android APK summary
-LG Remote Pro (webOS 22 SSAP) — Android APK Build
-Repository: gama09090-bot/Lg-
-Branch/Ref: main
-Commit: b54e9a086af2438ea83f059c8b64bdb0f04b56a6
-Java: 21 (Temurin)
-Gradle: 9.3.1 (cached via gradle/actions/setup-gradle@v5)
-Step Status
-Step	Outcome
-Android SDK & Licenses	success
-Keystore & Env Prep	success
-LG webOS Protocol Unit Tests	failure
-Assemble Debug APK	skipped
-Upload Debug APK	skipped
-Result: Build failed or was cancelled. Check the failing step in the table above.
+permissions:
+  contents: read
 
-Gradle Root Project	Requested Tasks	Gradle Version	Build Outcome	Build Scan®
-LG Remote Pro	
-:app:testDebugUnitTest --tests com.example.LgWebOsProtocolT…
-9.3.1	❌	Build Scan not published
-Caching for Gradle actions was enabled - expand for details
-Job summary generated at run-time
-Annotations
-1 error
-Build Complete Android APK
-Process completed with exit code 
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: LG-Remote-Pro-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
