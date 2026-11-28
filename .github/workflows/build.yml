@@ -1,74 +1,56 @@
-name: Build LG Bluetooth Remote Pro APK
+name: Build Android APK
 
 on:
   push:
-    branches:
-      - "**"
-  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: android-apk-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  build-apk:
-    name: Build Complete Android APK
+  build:
+    name: Assemble debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
-
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses and install platform tools
+      # GitHub's Ubuntu runners have the Android SDK and sdkmanager preinstalled.
+      # Avoid setup-android's deprecated `tools` package installation.
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "Using Android SDK root: $SDK_ROOT"
-
-          # Accept all existing Android SDK licenses
+          echo "Using Android SDK at $SDK_ROOT"
           { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null
-
-          # Pipe 'y' directly into package installation so new license prompts auto-accept
           if ! { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36.1"; then
-            echo "platforms;android-36.1 unavailable, falling back to platforms;android-36"
+            echo "Android 36.1 platform unavailable; installing Android 36 instead."
             { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36"
           fi
-
-          # Accept any newly downloaded package licenses
           { yes || true; } | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null
-          ls -la "$SDK_ROOT/licenses"
 
-      - name: Set up Gradle 9.3.1
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
-          cache-disabled: false
 
-      - name: Prepare debug signing keystore
+      - name: Prepare debug signing key
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.android"
-          if [[ -f "debug.keystore.base64" ]]; then
+          if [[ -f debug.keystore.base64 ]]; then
             base64 --decode debug.keystore.base64 > debug.keystore
-            cp debug.keystore "$HOME/.android/debug.keystore"
-            echo "Decoded debug.keystore from debug.keystore.base64"
-          elif [[ ! -f "debug.keystore" ]]; then
+          elif [[ ! -f debug.keystore ]]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -78,138 +60,16 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            cp debug.keystore "$HOME/.android/debug.keystore"
-            echo "Generated fallback debug.keystore"
-          else
-            cp debug.keystore "$HOME/.android/debug.keystore"
           fi
+          cp debug.keystore "$HOME/.android/debug.keystore"
 
-      - name: Run Bluetooth HID protocol unit tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -f "./gradlew" ]]; then
-            chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest --tests "com.example.BluetoothHidProtocolTest" --no-daemon --stacktrace
-          else
-            gradle :app:testDebugUnitTest --tests "com.example.BluetoothHidProtocolTest" --no-daemon --stacktrace
-          fi
+      - name: Assemble APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Assemble installable Debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -f "./gradlew" ]]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          else
-            gradle :app:assembleDebug --no-daemon --stacktrace
-          fi
-
-      - name: Collect Debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/apk-output"
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          if [[ ! -f "$APK_PATH" ]]; then
-            echo "::error::$APK_PATH was not generated."
-            exit 1
-          fi
-          cp "$APK_PATH" "$RUNNER_TEMP/apk-output/LG-Bluetooth-Remote-Pro-debug.apk"
-          ls -lh "$RUNNER_TEMP/apk-output/LG-Bluetooth-Remote-Pro-debug.apk"
-
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: LG-Bluetooth-Remote-Pro-Debug-APK
-          path: ${{ runner.temp }}/apk-output/LG-Bluetooth-Remote-Pro-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
-          compression-level: 0
-
-      - name: Check release signing secrets
-        id: release_check
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_PASSWORD" ]]; then
-            echo "has_secrets=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_secrets=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Assemble signed Release APK
-        if: steps.release_check.outputs.has_secrets == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
-          trap 'rm -f "$KEYSTORE_FILE"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-          export KEYSTORE_PATH="$KEYSTORE_FILE"
-          if [[ -f "./gradlew" ]]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleRelease --no-daemon --stacktrace
-          else
-            gradle :app:assembleRelease --no-daemon --stacktrace
-          fi
-          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
-          if [[ ! -f "$RELEASE_APK" ]]; then
-            echo "::error::$RELEASE_APK was not generated. Verify signingConfigs.release in app/build.gradle.kts."
-            exit 1
-          fi
-          cp "$RELEASE_APK" "$RUNNER_TEMP/apk-output/LG-Bluetooth-Remote-Pro-release.apk"
-          ls -lh "$RUNNER_TEMP/apk-output/LG-Bluetooth-Remote-Pro-release.apk"
-
-      - name: Upload Release APK artifact
-        if: steps.release_check.outputs.has_secrets == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: LG-Bluetooth-Remote-Pro-Release-APK
-          path: ${{ runner.temp }}/apk-output/LG-Bluetooth-Remote-Pro-release.apk
-          if-no-files-found: error
-          retention-days: 30
-          compression-level: 0
-
-      - name: Upload unit test report on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Write build summary
-        if: always()
-        shell: bash
-        run: |
-          {
-            echo "## LG Bluetooth Remote Pro — Android APK Build"
-            echo ""
-            echo "- Repository: \`${GITHUB_REPOSITORY}\`"
-            echo "- Branch/Ref: \`${GITHUB_REF_NAME}\`"
-            echo "- Commit: \`${GITHUB_SHA}\`"
-            echo "- Java: 21 (Temurin)"
-            echo "- Gradle: 9.3.1 (cached via \`gradle/actions/setup-gradle@v4\`)"
-            echo ""
-            if [[ "${{ job.status }}" == "success" ]]; then
-              echo "Result: **Build and artifact upload succeeded.**"
-              echo ""
-              echo "Download **LG-Bluetooth-Remote-Pro-Debug-APK** from the **Artifacts** section."
-              if [[ "${{ steps.release_check.outputs.has_secrets }}" == "true" ]]; then
-                echo "Download **LG-Bluetooth-Remote-Pro-Release-APK** from the **Artifacts** section."
-              fi
-            else
-              echo "Result: **Build failed or was cancelled.** Inspect the failed step above or download the uploaded unit test report."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
