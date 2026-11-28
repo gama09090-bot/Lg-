@@ -21,17 +21,20 @@ jobs:
 
     steps:
       - name: Check out repository
+        id: checkout
         uses: actions/checkout@v5
 
       - name: Set up Java 21
+        id: setup_java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      # Do not use android-actions/setup-android here: it requests the removed
-      # "tools" SDK package, which makes sdkmanager fail on current runners.
-      - name: Install Android SDK packages
+      # Uses pre-installed Android SDK on ubuntu-latest directly (avoids Node 20
+      # deprecation warnings and the removed legacy "tools" package in setup-android).
+      - name: Install Android SDK packages and accept licenses
+        id: setup_sdk
         shell: bash
         run: |
           set -euo pipefail
@@ -40,8 +43,8 @@ jobs:
 
           if [[ ! -x "$SDKMANAGER" ]]; then
             SDKMANAGER=""
-            for candidate in "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager; do
-              if [[ -x "$candidate" ]]; then
+            for candidate in "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$(command -v sdkmanager || true)"; do
+              if [[ -n "$candidate" && -x "$candidate" ]]; then
                 SDKMANAGER="$candidate"
                 break
               fi
@@ -57,22 +60,88 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
+          # Accept existing licenses before installing packages
           { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
-            "platform-tools" \
-            "platforms;android-36.1" \
-            "build-tools;36.0.0"
 
-      - name: Set up Gradle
+          # Pipe 'y' into --install so new license prompts auto-accept; fall back cleanly if 36.1 isn't indexed
+          if ! { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36.1"; then
+            echo "platforms;android-36.1 unavailable directly, falling back to platforms;android-36"
+            { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36"
+          fi
+
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "build-tools;36.0.0" || true
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          ls -la "$SDK_ROOT/licenses"
+
+      # Provision Gradle 9.3.1 explicitly because ./gradlew is not committed to the repo.
+      - name: Set up Gradle 9.3.1
+        id: setup_gradle
         uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.3.1"
+          cache-disabled: false
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
+      # app/build.gradle.kts signingConfigs.debugConfig requires ${rootDir}/debug.keystore.
+      - name: Prepare debug signing keystore and .env
+        id: prepare_signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+
+          if [[ ! -f ".env" && -f ".env.example" ]]; then
+            cp .env.example .env
+          fi
+
+          KEYSTORE_VALID="false"
+          if [[ -f "debug.keystore.base64" ]]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 --decode > debug.keystore || true
+            if [[ -s "debug.keystore" ]] && keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+              KEYSTORE_VALID="true"
+              echo "Decoded and verified debug.keystore from debug.keystore.base64"
+            else
+              rm -f debug.keystore
+            fi
+          elif [[ -f "debug.keystore" ]] && keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+            KEYSTORE_VALID="true"
+          fi
+
+          if [[ "$KEYSTORE_VALID" != "true" ]]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated verified fallback debug.keystore"
+          fi
+
+          cp debug.keystore "$HOME/.android/debug.keystore"
 
       - name: Assemble debug APK
-        run: ./gradlew --no-daemon :app:assembleDebug
+        id: assemble_debug
+        shell: bash
+        run: |
+          set -euo pipefail
+          GRADLE_ARGS=(
+            :app:assembleDebug
+            --no-daemon
+            --max-workers=2
+            "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            --stacktrace
+          )
+          if [[ -f "./gradlew" ]]; then
+            chmod +x ./gradlew
+            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/assemble-debug.log"
+          else
+            gradle "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/assemble-debug.log"
+          fi
 
       - name: Verify debug APK was produced
+        id: verify_apk
         shell: bash
         run: |
           set -euo pipefail
@@ -81,12 +150,104 @@ jobs:
             echo "::error::Debug APK is missing or empty: $APK"
             exit 1
           fi
-          ls -lh "$APK"
+          mkdir -p "$RUNNER_TEMP/apk-output"
+          OUT_APK="$RUNNER_TEMP/apk-output/LG-Remote-Pro-debug.apk"
+          cp "$APK" "$OUT_APK"
+          echo "apk_size=$(du -h "$OUT_APK" | cut -f1)" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$(sha256sum "$OUT_APK" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_APK"
 
       - name: Upload debug APK
+        id: upload_debug
         uses: actions/upload-artifact@v6
         with:
           name: LG-Remote-Pro-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/apk-output/LG-Remote-Pro-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+          compression-level: 0
+
+      - name: Run protocol unit tests
+        id: unit_tests
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_FILTER=""
+          if [[ -f "app/src/test/java/com/example/LgWebOsProtocolTest.kt" ]]; then
+            TEST_FILTER="com.example.LgWebOsProtocolTest"
+          elif [[ -f "app/src/test/java/com/example/ExampleUnitTest.kt" ]]; then
+            TEST_FILTER="com.example.ExampleUnitTest"
+          fi
+
+          if [[ -z "$TEST_FILTER" ]]; then
+            echo "test_target=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "test_target=$TEST_FILTER" >> "$GITHUB_OUTPUT"
+          GRADLE_ARGS=(
+            :app:testDebugUnitTest
+            --tests "$TEST_FILTER"
+            --no-daemon
+            --max-workers=2
+            "-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+            --stacktrace
+          )
+          if [[ -f "./gradlew" ]]; then
+            chmod +x ./gradlew
+            ./gradlew "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
+          else
+            gradle "${GRADLE_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/unit-tests.log"
+          fi
+
+      - name: Upload unit test report on failure
+        if: always() && steps.unit_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Write build summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## LG Remote Pro — Android APK Build"
+            echo ""
+            echo "| Step | Outcome |"
+            echo "| --- | --- |"
+            echo "| Android SDK & Licenses | \`${{ steps.setup_sdk.outcome }}\` |"
+            echo "| Keystore & .env Prep | \`${{ steps.prepare_signing.outcome }}\` |"
+            echo "| Assemble Debug APK | \`${{ steps.assemble_debug.outcome }}\` |"
+            echo "| Upload Debug APK | \`${{ steps.upload_debug.outcome }}\` |"
+            echo "| Protocol Unit Tests (\`${{ steps.unit_tests.outputs.test_target || 'auto' }}\`) | \`${{ steps.unit_tests.outcome }}\` |"
+            echo ""
+            if [[ "${{ steps.upload_debug.outcome }}" == "success" ]]; then
+              echo "Debug APK ready: **LG-Remote-Pro-Debug-APK** (\`${{ steps.verify_apk.outputs.apk_size }}\`, SHA-256: \`${{ steps.verify_apk.outputs.apk_sha256 }}\`)"
+            else
+              echo "APK build failed. Expand the log below for the exact error."
+            fi
+
+            if [[ "${{ steps.assemble_debug.outcome }}" == "failure" && -f "$RUNNER_TEMP/assemble-debug.log" ]]; then
+              echo ""
+              echo "<details><summary>Assemble Debug APK Error Log (last 60 lines)</summary>"
+              echo ""
+              echo '```text'
+              tail -n 60 "$RUNNER_TEMP/assemble-debug.log"
+              echo '```'
+              echo "</details>"
+            fi
+
+            if [[ "${{ steps.unit_tests.outcome }}" == "failure" && -f "$RUNNER_TEMP/unit-tests.log" ]]; then
+              echo ""
+              echo "<details><summary>Unit Test Error Log (last 60 lines)</summary>"
+              echo ""
+              echo '```text'
+              tail -n 60 "$RUNNER_TEMP/unit-tests.log"
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
